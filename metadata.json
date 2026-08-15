@@ -1,0 +1,6 @@
+{
+  "name": "NTF India - Gate Entry Register",
+  "description": "Enterprise Material Gate Entry Register with plant-level role-based access control, automated invoice/challan calculations, executive analytics dashboard, filterable reports, and plant/approver master admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
