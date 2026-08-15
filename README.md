@@ -1,0 +1,1 @@
+This application is developed for NTF India Pvt. Ltd. Some materials are receiving at plants gate by challan. We want to enter it digitally and for it this app is developed. After some time we receives invoice against the challan, this app will nock off the challan gate entry and dask board and report will update to users. 
