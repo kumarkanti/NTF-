@@ -217,6 +217,7 @@ export default function App() {
   const resetGateEntryForm = (targetPlant?: string) => {
     const plant = targetPlant || (isPlantLocked ? userPlantScope : header.plant || '1001');
     setHeader({
+      id: undefined,
       plant,
       gateEntryNo: generateNewGateEntryNo(plant),
       gateEntryDate: new Date().toISOString().split('T')[0],
@@ -226,7 +227,15 @@ export default function App() {
       supplierName: '',
       city: '',
       vehicleNo: '',
-      approvedBy: 'Mr. Rajesh Sharma (Plant Head)'
+      approvedBy: 'Mr. Rajesh Sharma (Plant Head)',
+      entryType: 'Delivery Challan' as any,
+      sapGateEntryNo: '',
+      sapStatus: undefined,
+      sapPostingDate: '',
+      sapInvoiceNo: '',
+      sapInvoiceAmt: undefined,
+      sapRemarks: '',
+      status: undefined
     });
     setItems([
       {
