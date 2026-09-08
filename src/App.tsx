@@ -17,6 +17,7 @@ import { MasterDataManager } from './components/masters/MasterDataManager';
 import { ReportsTab } from './components/ReportsTab';
 import { DashboardTab } from './components/DashboardTab';
 import { UsersManagementTab } from './components/UsersManagementTab';
+import { HostingerDeploymentModal } from './components/HostingerDeploymentModal';
 import { NTFLogo } from './components/NTFLogo';
 import {
   IMAGE_SAMPLE_HEADER,
@@ -44,7 +45,8 @@ import {
   LogOut,
   Database,
   ShieldCheck,
-  ChevronDown
+  ChevronDown,
+  Download
 } from 'lucide-react';
 
 export default function App() {
@@ -98,6 +100,7 @@ export default function App() {
   ]);
 
   const [selectedForPrint, setSelectedForPrint] = useState<GateEntryRecord | null>(null);
+  const [isDeploymentModalOpen, setIsDeploymentModalOpen] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -210,12 +213,12 @@ export default function App() {
     showToast(`Loaded sample Gate Entry data for Plant ${samplePlant}!`, 'success');
   };
 
-  // Clear Form
-  const handleClearForm = () => {
-    const targetPlant = isPlantLocked ? userPlantScope : '1001';
+  // Clear and Reset Form for Next Entry
+  const resetGateEntryForm = (targetPlant?: string) => {
+    const plant = targetPlant || (isPlantLocked ? userPlantScope : header.plant || '1001');
     setHeader({
-      plant: targetPlant,
-      gateEntryNo: generateNewGateEntryNo(targetPlant),
+      plant,
+      gateEntryNo: generateNewGateEntryNo(plant),
       gateEntryDate: new Date().toISOString().split('T')[0],
       supplierInvoiceNo: '',
       invoiceDate: new Date().toISOString().split('T')[0],
@@ -240,6 +243,11 @@ export default function App() {
       }
     ]);
     setFormErrors({});
+  };
+
+  // Clear Form button handler
+  const handleClearForm = () => {
+    resetGateEntryForm();
     showToast('Form cleared successfully.', 'success');
   };
 
@@ -304,9 +312,11 @@ export default function App() {
       });
 
       if (res.ok) {
-        showToast(`Gate Entry ${recordToSave.gateEntryNo} saved successfully!`, 'success');
+        showToast(`Gate Entry ${recordToSave.gateEntryNo} saved successfully! Form cleared for next entry.`, 'success');
         fetchSQLData();
         setSelectedForPrint(recordToSave);
+        // Clear all fields on the screen after save/submit
+        resetGateEntryForm(effectivePlant);
       } else {
         const errData = await res.json();
         showToast(`Error saving record: ${errData.error}`, 'error');
@@ -489,6 +499,19 @@ export default function App() {
                   </select>
                 </div>
               )}
+
+              {/* Hostinger & ZIP Download Button */}
+              <div className="border-l border-sky-200 pl-2">
+                <button
+                  type="button"
+                  onClick={() => setIsDeploymentModalOpen(true)}
+                  className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                  title="Download complete source code ZIP and Hostinger Mumbai VPS setup script"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download App ZIP</span>
+                </button>
+              </div>
 
               {/* Logout Button */}
               <div className="border-l border-sky-200 pl-2">
@@ -768,6 +791,12 @@ export default function App() {
       <GateEntrySlipModal
         record={selectedForPrint}
         onClose={() => setSelectedForPrint(null)}
+      />
+
+      {/* Hostinger Mumbai VPS & ZIP Exporter Modal */}
+      <HostingerDeploymentModal
+        isOpen={isDeploymentModalOpen}
+        onClose={() => setIsDeploymentModalOpen(false)}
       />
     </div>
   );

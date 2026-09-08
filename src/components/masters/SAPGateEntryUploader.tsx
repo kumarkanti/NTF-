@@ -276,6 +276,8 @@ export const SAPGateEntryUploader: React.FC<Props> = ({
       setIsManualModalOpen(false);
       setManualRecordId('');
       setManualSapGateEntryNo('');
+      setManualSapDate(new Date().toISOString().split('T')[0]);
+      setManualRemarks('Invoice Received & Reconciled with SAP');
       setManualError('');
       alert('Gate Entry record updated with SAP Number & Date successfully!');
     } catch (err: any) {

@@ -4,7 +4,8 @@ import { SupplierMaster } from './SupplierMaster';
 import { MaterialMaster } from './MaterialMaster';
 import { ApproverMaster } from './ApproverMaster';
 import { SAPGateEntryUploader } from './SAPGateEntryUploader';
-import { Users, Package, UserCheck, Building2, Database, Layers, UploadCloud, Zap } from 'lucide-react';
+import { Users, Package, UserCheck, Building2, Database, Layers, UploadCloud, Zap, Download } from 'lucide-react';
+import { HostingerDeploymentModal } from '../HostingerDeploymentModal';
 
 interface Props {
   suppliers: MasterSupplier[];
@@ -38,6 +39,7 @@ export const MasterDataManager: React.FC<Props> = ({
   canEdit = true
 }) => {
   const [activeTab, setActiveTab] = useState<'suppliers' | 'materials' | 'approvers' | 'plants' | 'sap-uploader'>('sap-uploader');
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Plant Master Edit state
   const [plantUnit, setPlantUnit] = useState('');
@@ -176,9 +178,21 @@ export const MasterDataManager: React.FC<Props> = ({
           </button>
         </div>
 
-        <div className="px-3 text-[11px] text-slate-500 font-medium hidden md:flex items-center gap-1.5">
-          <Database className="w-3.5 h-3.5 text-slate-400" />
-          <span>Central Master Database Synchronized</span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Download full project source ZIP and PostgreSQL database file for Hostinger Mumbai VPS"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download ZIP & SQL</span>
+          </button>
+
+          <div className="px-2 text-[11px] text-slate-500 font-medium hidden lg:flex items-center gap-1.5">
+            <Database className="w-3.5 h-3.5 text-slate-400" />
+            <span>Database Synchronized</span>
+          </div>
         </div>
       </div>
 
@@ -387,6 +401,12 @@ export const MasterDataManager: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      {/* Hostinger & ZIP Export Modal */}
+      <HostingerDeploymentModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+      />
     </div>
   );
 };

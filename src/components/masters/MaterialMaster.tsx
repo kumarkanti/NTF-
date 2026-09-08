@@ -128,6 +128,15 @@ export const MaterialMaster: React.FC<Props> = ({
       }
       onUpdateMaterials(updated);
       setIsAddModalOpen(false);
+      setEditingMaterial(null);
+      setFormData({
+        code: '',
+        description: '',
+        uom: 'NOS',
+        defaultUnitPrice: 0,
+        defaultGstPercent: 18
+      });
+      setFormError(null);
     } catch (err: any) {
       setFormError(err.message || 'Error saving material');
     }

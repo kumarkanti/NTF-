@@ -137,6 +137,17 @@ export const ApproverMaster: React.FC<Props> = ({
       }
       onUpdateApprovers(updated);
       setIsAddModalOpen(false);
+      setEditingApprover(null);
+      setFormData({
+        id: '',
+        name: '',
+        role: 'Plant Head',
+        plantUnit: 'ALL',
+        email: '',
+        phone: '',
+        active: true
+      });
+      setFormError(null);
     } catch (err: any) {
       setFormError(err.message || 'Error saving approver');
     }

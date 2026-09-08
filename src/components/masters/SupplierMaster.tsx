@@ -132,6 +132,9 @@ export const SupplierMaster: React.FC<Props> = ({
       }
       onUpdateSuppliers(updated);
       setIsAddModalOpen(false);
+      setEditingSupplier(null);
+      setFormData({ id: '', code: '', name: '', city: '' });
+      setFormError(null);
     } catch (err: any) {
       setFormError(err.message || 'Error saving supplier');
     }
