@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import { NTFLogo } from './NTFLogo';
 import { UserRecord } from '../types';
-import { Lock, User, KeyRound, AlertCircle, ArrowRight, ShieldCheck, CheckCircle2, Building2 } from 'lucide-react';
+import { INITIAL_USERS } from '../data/masters';
+import { Lock, User, KeyRound, AlertCircle, ArrowRight, ShieldCheck, CheckCircle2, Building2, ShieldAlert } from 'lucide-react';
 
 interface Props {
   onLoginSuccess: (user: UserRecord) => void;
   availableUsers: UserRecord[];
+  isPreviewOnly?: boolean;
 }
 
-export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, availableUsers }) => {
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('password123');
+export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, availableUsers, isPreviewOnly = false }) => {
+  const [username, setUsername] = useState('corporate_admin');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -34,22 +36,15 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, availableUsers })
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Authentication failed');
+        setError(data.error || 'Authentication failed');
+        return;
       }
 
       if (data.user) {
         onLoginSuccess(data.user);
       }
     } catch (err: any) {
-      // Fallback matching against preloaded users in case backend is offline
-      const found = availableUsers.find(
-        u => u.username.toLowerCase() === username.trim().toLowerCase()
-      );
-      if (found && found.active) {
-        onLoginSuccess(found);
-      } else {
-        setError(err.message || 'Invalid username or password. Please check your credentials.');
-      }
+      setError(err.message || 'Unable to reach authentication server.');
     } finally {
       setIsLoading(false);
     }
@@ -57,12 +52,31 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, availableUsers })
 
   const handleQuickSelect = (u: UserRecord) => {
     setUsername(u.username);
-    setPassword('password123');
+    if (isPreviewOnly) {
+      const sampleMatch = INITIAL_USERS.find(s => s.username === u.username);
+      setPassword(sampleMatch?.password || '');
+    } else {
+      setPassword('');
+    }
     setError(null);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 flex flex-col justify-center items-center p-4 sm:p-6 text-slate-100">
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 flex flex-col justify-between text-slate-100">
+      {isPreviewOnly && (
+        <div
+          role="status"
+          data-testid="preview-only-banner"
+          className="w-full bg-amber-500 text-slate-950 border-b border-amber-600 px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-center gap-2 shadow-xs relative z-20"
+        >
+          <ShieldAlert className="w-4 h-4 shrink-0 text-slate-950" />
+          <span>Preview only — database not connected</span>
+          <span className="font-medium text-slate-900">
+            (Showing read-only sample data. Database writes are disabled.)
+          </span>
+        </div>
+      )}
+      <div className="flex-1 flex flex-col justify-center items-center p-4 sm:p-6">
       {/* Background Decorative Glow */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -212,6 +226,7 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, availableUsers })
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
           <span>Enterprise Role-Based Access Control (RBAC) Active</span>
         </div>
+      </div>
       </div>
     </div>
   );

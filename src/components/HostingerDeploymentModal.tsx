@@ -17,7 +17,7 @@ export const HostingerDeploymentModal: React.FC<{ isOpen: boolean; onClose: () =
 -- Compatible with Hostinger VPS / Ubuntu 24.04 PostgreSQL
 -- ==========================================================
 
-CREATE USER ntf_user WITH ENCRYPTED PASSWORD 'NtfGateEntry@2026';
+CREATE USER ntf_user WITH ENCRYPTED PASSWORD '<SET_STRONG_PASSWORD>';
 CREATE DATABASE ntf_db OWNER ntf_user;
 GRANT ALL PRIVILEGES ON DATABASE ntf_db TO ntf_user;
 

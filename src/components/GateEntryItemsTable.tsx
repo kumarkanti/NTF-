@@ -230,7 +230,7 @@ export const GateEntryItemsTable: React.FC<Props> = ({
                     step="0.01"
                     min="0"
                     placeholder="0.00"
-                    value={item.unitPrice ?? ''}
+                    value={item.unitPrice > 0 ? item.unitPrice : ''}
                     onChange={(e) => updateItem(idx, { unitPrice: parseFloat(e.target.value) || 0 })}
                     className="w-full text-xs text-right font-mono rounded border border-slate-300 px-2 py-1.5 focus:border-indigo-500 focus:outline-none"
                   />
@@ -243,7 +243,7 @@ export const GateEntryItemsTable: React.FC<Props> = ({
                     step="0.01"
                     min="0"
                     placeholder="0"
-                    value={item.invQty ?? ''}
+                    value={item.invQty > 0 ? item.invQty : ''}
                     onChange={(e) => updateItem(idx, { invQty: parseFloat(e.target.value) || 0 })}
                     className="w-full text-xs text-right font-mono rounded border border-slate-300 px-2 py-1.5 focus:border-indigo-500 focus:outline-none"
                   />

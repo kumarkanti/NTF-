@@ -25,6 +25,7 @@ interface Props {
   onRefreshUsers: () => void;
   onSaveUser: (user: Partial<UserRecord>) => Promise<void>;
   onDeleteUser: (id: string) => Promise<void>;
+  isPreviewOnly?: boolean;
 }
 
 export const UsersManagementTab: React.FC<Props> = ({
@@ -34,7 +35,8 @@ export const UsersManagementTab: React.FC<Props> = ({
   onSwitchUser,
   onRefreshUsers,
   onSaveUser,
-  onDeleteUser
+  onDeleteUser,
+  isPreviewOnly = false
 }) => {
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
   const [username, setUsername] = useState('');
@@ -70,6 +72,10 @@ export const UsersManagementTab: React.FC<Props> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPreviewOnly) {
+      setFormError('Preview only — database not connected. User changes are disabled.');
+      return;
+    }
     if (!username.trim()) {
       setFormError('Username is required');
       return;
@@ -256,10 +262,12 @@ export const UsersManagementTab: React.FC<Props> = ({
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                disabled={isPreviewOnly}
+                title={isPreviewOnly ? 'Preview only — database not connected' : 'Save user account'}
+                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg shadow-xs transition-colors flex items-center justify-center gap-1.5"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                {editingUser ? 'Update User Privileges' : 'Create User Account'}
+                {isPreviewOnly ? 'Writes Disabled (Preview Only)' : editingUser ? 'Update User Privileges' : 'Create User Account'}
               </button>
             </div>
           </form>
@@ -370,22 +378,24 @@ export const UsersManagementTab: React.FC<Props> = ({
 
                             <button
                               type="button"
+                              disabled={isPreviewOnly}
                               onClick={() => handleEditClick(u)}
-                              title="Edit user settings"
-                              className="p-1 text-slate-500 hover:text-indigo-600 rounded"
+                              title={isPreviewOnly ? 'Preview only — database not connected' : 'Edit user settings'}
+                              className="p-1 text-slate-500 hover:text-indigo-600 rounded disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
 
                             <button
                               type="button"
+                              disabled={isPreviewOnly}
                               onClick={() => {
                                 if (confirm(`Delete user account ${u.username}?`)) {
                                   onDeleteUser(u.id);
                                 }
                               }}
-                              title="Delete user"
-                              className="p-1 text-slate-400 hover:text-red-600 rounded"
+                              title={isPreviewOnly ? 'Preview only — database not connected' : 'Delete user'}
+                              className="p-1 text-slate-400 hover:text-red-600 rounded disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

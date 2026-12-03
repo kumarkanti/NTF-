@@ -172,6 +172,10 @@ export const SAPGateEntryUploader: React.FC<Props> = ({
 
   // Run the automated reconciliation program to update the gate entries table
   const handleRunReconcileProgram = async () => {
+    if (!canEdit) {
+      alert('Read-only / Preview mode — database writes are disabled.');
+      return;
+    }
     if (parsedRows.length === 0) {
       alert('Please upload or load SAP Gate Entry data first.');
       return;
@@ -249,6 +253,10 @@ export const SAPGateEntryUploader: React.FC<Props> = ({
   // Manual Single Record SAP Link
   const handleSaveManualSingle = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit) {
+      setManualError('Read-only / Preview mode — database writes are disabled.');
+      return;
+    }
     if (!manualRecordId) {
       setManualError('Please select a Gate Entry record');
       return;
@@ -333,8 +341,10 @@ export const SAPGateEntryUploader: React.FC<Props> = ({
             </button>
             <button
               type="button"
+              disabled={!canEdit}
               onClick={() => setIsManualModalOpen(true)}
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              title={!canEdit ? 'Database writes are disabled in read-only/preview mode' : 'Quick Single Entry Update'}
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-500/50 disabled:text-slate-300 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
             >
               <Link className="w-3.5 h-3.5" />
               Quick Single Entry Update
@@ -427,11 +437,16 @@ export const SAPGateEntryUploader: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleRunReconcileProgram}
-              disabled={parsedRows.length === 0 || isProcessing}
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-bold rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+              disabled={!canEdit || parsedRows.length === 0 || isProcessing}
+              title={!canEdit ? 'Database writes are disabled in read-only/preview mode' : 'Run Reconcile Program & Update Table'}
+              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <Play className={`w-4 h-4 ${isProcessing ? 'animate-spin' : ''}`} />
-              {isProcessing ? 'Running Reconcile Program...' : 'Run Reconcile Program & Update Table'}
+              {!canEdit
+                ? 'Reconcile Disabled (Read-Only)'
+                : isProcessing
+                ? 'Running Reconcile Program...'
+                : 'Run Reconcile Program & Update Table'}
             </button>
           </div>
 
@@ -698,7 +713,8 @@ export const SAPGateEntryUploader: React.FC<Props> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg cursor-pointer shadow-xs"
+                  disabled={!canEdit}
+                  className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-bold rounded-lg cursor-pointer shadow-xs"
                 >
                   Update & Reconcile
                 </button>

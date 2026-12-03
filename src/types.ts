@@ -32,7 +32,11 @@ export interface GateEntryHeader {
   sapRemarks?: string;
   sapMatchedAt?: string;
   status?: 'Submitted' | 'Draft';
+  clientRequestId?: string;
+  needsReview?: boolean;
+  reviewReason?: string;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface GateEntryRecord extends GateEntryHeader {

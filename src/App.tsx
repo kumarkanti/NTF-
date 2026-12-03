@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   GateEntryHeader,
   GateEntryItem,
@@ -49,6 +49,31 @@ import {
   Download
 } from 'lucide-react';
 
+function getEntryYearFromDate(dateStr?: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec((dateStr || '').trim());
+  if (match) {
+    const yr = Number(match[1]);
+    if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100) {
+      return yr;
+    }
+  }
+  return new Date().getFullYear();
+}
+
+function formatPendingGateEntryNo(plantCode: string, gateEntryDate?: string): string {
+  const trimmedPlant = (plantCode || '').trim();
+  if (!trimmedPlant) return '';
+  const yr = getEntryYearFromDate(gateEntryDate);
+  return `GE-${trimmedPlant}-${yr}-PENDING`;
+}
+
+function createClientRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now()}`;
+}
+
 export default function App() {
   // Authentication State - Login Screen is first screen
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
@@ -70,13 +95,15 @@ export default function App() {
   const [users, setUsers] = useState<UserRecord[]>(INITIAL_USERS);
   const [records, setRecords] = useState<GateEntryRecord[]>([]);
 
+  const todayDate = new Date().toISOString().split('T')[0];
+
   // Gate Entry Form State
   const [header, setHeader] = useState<GateEntryHeader>({
     plant: '1001',
-    gateEntryNo: 'GE-1001-2026-1001',
-    gateEntryDate: new Date().toISOString().split('T')[0],
+    gateEntryNo: formatPendingGateEntryNo('1001', todayDate),
+    gateEntryDate: todayDate,
     supplierInvoiceNo: '',
-    invoiceDate: new Date().toISOString().split('T')[0],
+    invoiceDate: todayDate,
     supplierCode: '',
     supplierName: '',
     city: '',
@@ -102,40 +129,49 @@ export default function App() {
   const [selectedForPrint, setSelectedForPrint] = useState<GateEntryRecord | null>(null);
   const [isDeploymentModalOpen, setIsDeploymentModalOpen] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' | 'warning' } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPreviewOnly, setIsPreviewOnly] = useState(false);
 
-  // Auto-generate new Gate Entry No
-  const generateNewGateEntryNo = (plantCode: string) => {
-    const randomSeq = Math.floor(1000 + Math.random() * 9000);
-    return `GE-${plantCode || '1001'}-2026-${randomSeq}`;
-  };
+  const clientRequestIdRef = useRef<string>(createClientRequestId());
+  const submitLockRef = useRef<boolean>(false);
 
-  // Sync plant scope whenever active user changes
+  // Sync plant scope only when user ID or assignedPlant actually changes
   useEffect(() => {
     if (currentUser) {
       const activePlant = currentUser.assignedPlant !== 'ALL' ? currentUser.assignedPlant : (header.plant || '1001');
-      setHeader(prev => ({
-        ...prev,
-        plant: activePlant,
-        gateEntryNo: generateNewGateEntryNo(activePlant)
-      }));
+      setHeader(prev => {
+        if (prev.id) return prev; // Keep existing draft number & plant when switching unless locked
+        return {
+          ...prev,
+          plant: activePlant,
+          gateEntryNo: formatPendingGateEntryNo(activePlant, prev.gateEntryDate)
+        };
+      });
 
       // Security check: If non-admin attempts to view Users tab, revert to Entry
       if (!isAdmin && activeTab === 'users') {
         setActiveTab('entry');
       }
     }
-  }, [currentUser]);
+  }, [currentUser?.id, currentUser?.assignedPlant]);
 
-  // Fetch Masters, Plants, Users & Records from Backend SQL Database
+  // Fetch Masters, Plants, Users, Health & Records from Backend SQL Database
   const fetchSQLData = async () => {
     try {
-      const [mastersRes, usersRes, entriesRes] = await Promise.all([
+      const [healthRes, mastersRes, usersRes, entriesRes] = await Promise.all([
+        fetch('/api/health'),
         fetch('/api/masters'),
         fetch('/api/users'),
         fetch('/api/gate-entries')
       ]);
+
+      if (healthRes.ok) {
+        const healthData = await healthRes.json();
+        setIsPreviewOnly(Boolean(healthData?.previewOnly));
+      } else {
+        setIsPreviewOnly(false);
+      }
 
       if (mastersRes.ok) {
         const mastersData = await mastersRes.json();
@@ -177,17 +213,23 @@ export default function App() {
     fetchSQLData();
   }, []);
 
-  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+  const showToast = (text: string, type: 'success' | 'error' | 'warning' = 'success') => {
     setToastMessage({ text, type });
-    setTimeout(() => setToastMessage(null), 4000);
+    setTimeout(() => setToastMessage(null), 5000);
   };
 
   const handleHeaderChange = (updated: Partial<GateEntryHeader>) => {
     setHeader(prev => {
-      const effectivePlant = isPlantLocked ? userPlantScope : (updated.plant || prev.plant);
+      const isEditingDraft = Boolean(prev.id);
+      const effectivePlant = isEditingDraft
+        ? prev.plant
+        : (isPlantLocked ? userPlantScope : (updated.plant ?? prev.plant));
+      const nextDate = updated.gateEntryDate ?? prev.gateEntryDate;
       const next = { ...prev, ...updated, plant: effectivePlant };
-      if (updated.plant && updated.plant !== prev.plant && !isPlantLocked) {
-        next.gateEntryNo = generateNewGateEntryNo(updated.plant);
+
+      if (!isEditingDraft) {
+        // Update the plant/year prefix immediately on a new form
+        next.gateEntryNo = formatPendingGateEntryNo(effectivePlant, nextDate);
       }
       return next;
     });
@@ -202,44 +244,103 @@ export default function App() {
   // Load Image Sample Data
   const handleLoadImageSampleData = () => {
     const samplePlant = isPlantLocked ? userPlantScope : IMAGE_SAMPLE_HEADER.plant;
+    const sampleDate = IMAGE_SAMPLE_HEADER.gateEntryDate;
+    clientRequestIdRef.current = createClientRequestId();
     setHeader({
       ...IMAGE_SAMPLE_HEADER,
+      id: undefined,
+      status: undefined,
       city: IMAGE_SAMPLE_HEADER.city || 'Manesar',
       plant: samplePlant,
-      gateEntryNo: generateNewGateEntryNo(samplePlant)
+      gateEntryNo: formatPendingGateEntryNo(samplePlant, sampleDate)
     });
     setItems(IMAGE_SAMPLE_ITEMS);
     setFormErrors({});
     showToast(`Loaded sample Gate Entry data for Plant ${samplePlant}!`, 'success');
   };
 
-  // Clear and Reset Form for Next Entry
-  const resetGateEntryForm = (targetPlant?: string) => {
-    const plant = targetPlant || (isPlantLocked ? userPlantScope : header.plant || '1001');
+  // Load existing Draft into the form for editing/submission (keeps its assigned number)
+  const handleEditDraft = (draftRecord: GateEntryRecord) => {
+    clientRequestIdRef.current = createClientRequestId();
+    setHeader({
+      id: draftRecord.id,
+      plant: draftRecord.plant,
+      gateEntryNo: draftRecord.gateEntryNo,
+      gateEntryDate: draftRecord.gateEntryDate,
+      supplierInvoiceNo: draftRecord.supplierInvoiceNo,
+      invoiceDate: draftRecord.invoiceDate,
+      supplierCode: draftRecord.supplierCode || '',
+      supplierName: draftRecord.supplierName,
+      city: draftRecord.city || '',
+      vehicleNo: draftRecord.vehicleNo || '',
+      approvedBy: draftRecord.approvedBy || '',
+      entryType: draftRecord.entryType,
+      sapGateEntryNo: draftRecord.sapGateEntryNo || '',
+      sapStatus: draftRecord.sapStatus,
+      sapPostingDate: draftRecord.sapPostingDate || '',
+      sapInvoiceNo: draftRecord.sapInvoiceNo || '',
+      sapInvoiceAmt: draftRecord.sapInvoiceAmt,
+      sapRemarks: draftRecord.sapRemarks || '',
+      needsReview: draftRecord.needsReview,
+      reviewReason: draftRecord.reviewReason,
+      status: draftRecord.status
+    });
+    setItems(
+      draftRecord.items && draftRecord.items.length > 0
+        ? draftRecord.items
+        : [
+            {
+              id: 'item-1',
+              materialCode: '',
+              materialDescription: '',
+              uom: 'NOS',
+              unitPrice: 0,
+              invQty: 0,
+              taxableAmt: 0,
+              gstPercent: 18,
+              totalGstAmt: 0,
+              totalInvoiceAmt: 0
+            }
+          ]
+    );
+    setFormErrors({});
+    setActiveTab('entry');
+    showToast(`Loaded Draft ${draftRecord.gateEntryNo}. Submit to finalize with the same number.`, 'success');
+  };
+
+  // Clear and Reset Form for Next Entry (leaves all editable fields empty)
+  const resetGateEntryForm = (clearPlant: boolean = true) => {
+    const plant = isPlantLocked
+      ? userPlantScope
+      : (clearPlant ? '' : (header.plant || ''));
+    const resetDate = new Date().toISOString().split('T')[0];
+    clientRequestIdRef.current = createClientRequestId();
     setHeader({
       id: undefined,
       plant,
-      gateEntryNo: generateNewGateEntryNo(plant),
-      gateEntryDate: new Date().toISOString().split('T')[0],
+      gateEntryNo: formatPendingGateEntryNo(plant, resetDate),
+      gateEntryDate: resetDate,
       supplierInvoiceNo: '',
-      invoiceDate: new Date().toISOString().split('T')[0],
+      invoiceDate: '',
       supplierCode: '',
       supplierName: '',
       city: '',
       vehicleNo: '',
-      approvedBy: 'Mr. Rajesh Sharma (Plant Head)',
-      entryType: 'Delivery Challan' as any,
+      approvedBy: '',
+      entryType: 'Delivery Challan (Pending Invoice)' as any,
       sapGateEntryNo: '',
       sapStatus: undefined,
       sapPostingDate: '',
       sapInvoiceNo: '',
       sapInvoiceAmt: undefined,
       sapRemarks: '',
+      needsReview: undefined,
+      reviewReason: undefined,
       status: undefined
     });
     setItems([
       {
-        id: `item-${Date.now()}-1`,
+        id: 'item-1',
         materialCode: '',
         materialDescription: '',
         uom: 'NOS',
@@ -256,7 +357,7 @@ export default function App() {
 
   // Clear Form button handler
   const handleClearForm = () => {
-    resetGateEntryForm();
+    resetGateEntryForm(true);
     showToast('Form cleared successfully.', 'success');
   };
 
@@ -289,56 +390,119 @@ export default function App() {
 
   // Save Record
   const handleSaveToSQL = async (status: 'Submitted' | 'Draft' = 'Submitted') => {
+    if (isPreviewOnly) {
+      showToast('Preview only — database not connected. Database writes are disabled.', 'warning');
+      return;
+    }
+
+    if (submitLockRef.current) {
+      return;
+    }
+
     if (status === 'Submitted' && !validateForm()) {
       showToast('Please complete all mandatory fields highlighted in red.', 'error');
       return;
     }
 
+    if (status === 'Draft') {
+      const hasAnyHeaderData = Boolean(
+        header.supplierInvoiceNo.trim() ||
+        header.supplierName.trim() ||
+        header.supplierCode.trim() ||
+        header.vehicleNo.trim() ||
+        header.city?.trim()
+      );
+      const hasAnyItemData = items.some(
+        item =>
+          item.materialCode.trim() !== '' ||
+          item.materialDescription.trim() !== '' ||
+          item.unitPrice > 0 ||
+          item.invQty > 0
+      );
+      if (!header.plant) {
+        setFormErrors({ plant: 'Plant is required' });
+        showToast('Please select a Plant and enter gate entry details before saving a draft.', 'error');
+        return;
+      }
+      if (!hasAnyHeaderData && !hasAnyItemData) {
+        showToast('Form is empty. Enter gate entry details before saving a draft.', 'error');
+        return;
+      }
+    }
+
+    submitLockRef.current = true;
     setIsSubmitting(true);
 
-    const effectivePlant = isPlantLocked ? userPlantScope : header.plant;
+    const effectivePlant = header.id
+      ? header.plant
+      : (isPlantLocked ? userPlantScope : header.plant);
     const grandTaxableAmt = items.reduce((sum, item) => sum + (item.taxableAmt || 0), 0);
     const grandGstAmt = items.reduce((sum, item) => sum + (item.totalGstAmt || 0), 0);
     const grandInvoiceAmt = items.reduce((sum, item) => sum + (item.totalInvoiceAmt || 0), 0);
+    const idempotencyKey = clientRequestIdRef.current;
 
-    const recordToSave: GateEntryRecord = {
+    const payload: GateEntryRecord = {
       ...header,
       plant: effectivePlant,
-      id: header.id || `GE-${effectivePlant}-${Date.now()}`,
+      id: header.id || '',
       status,
+      clientRequestId: idempotencyKey,
       items,
       grandTaxableAmt,
       grandGstAmt,
-      grandInvoiceAmt,
-      createdAt: new Date().toISOString()
+      grandInvoiceAmt
     };
 
     try {
       const res = await fetch('/api/gate-entries', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(recordToSave)
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey
+        },
+        body: JSON.stringify(payload)
       });
 
-      if (res.ok) {
-        showToast(`Gate Entry ${recordToSave.gateEntryNo} saved successfully! Form cleared for next entry.`, 'success');
+      const data = await res.json();
+      if (res.ok && data.record) {
+        const savedRecord: GateEntryRecord = data.record;
+        if (savedRecord.needsReview) {
+          showToast(
+            `Gate Entry ${savedRecord.gateEntryNo} saved and FLAGGED FOR REVIEW: ${savedRecord.reviewReason}`,
+            'warning'
+          );
+        } else if (data.idempotentReplay) {
+          showToast(
+            `Returned existing Gate Entry ${savedRecord.gateEntryNo} (duplicate request prevented).`,
+            'success'
+          );
+        } else {
+          showToast(
+            `Gate Entry ${savedRecord.gateEntryNo} (${savedRecord.status}) saved! Form cleared for next entry.`,
+            'success'
+          );
+        }
         fetchSQLData();
-        setSelectedForPrint(recordToSave);
-        // Clear all fields on the screen after save/submit
-        resetGateEntryForm(effectivePlant);
+        setSelectedForPrint(savedRecord);
+        // Clear all fields on the screen after save/submit so clicking Save again cannot submit a duplicate
+        resetGateEntryForm(true);
       } else {
-        const errData = await res.json();
-        showToast(`Error saving record: ${errData.error}`, 'error');
+        showToast(`Error saving record: ${data.error || 'Unknown error'}`, 'error');
       }
     } catch (err: any) {
       showToast(`Network error: ${err.message}`, 'error');
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   // User Management Handlers
   const handleSaveUser = async (userData: Partial<UserRecord>) => {
+    if (isPreviewOnly) {
+      showToast('Preview only — database not connected. Database writes are disabled.', 'warning');
+      return;
+    }
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
@@ -358,6 +522,10 @@ export default function App() {
   };
 
   const handleDeleteUser = async (id: string) => {
+    if (isPreviewOnly) {
+      showToast('Preview only — database not connected. Database writes are disabled.', 'warning');
+      return;
+    }
     try {
       const res = await fetch(`/api/users/${id}`, { method: 'DELETE' });
       if (res.ok) {
@@ -374,6 +542,10 @@ export default function App() {
 
   // Plant Master Handlers
   const handleSavePlant = async (plant: PlantMasterItem) => {
+    if (isPreviewOnly) {
+      showToast('Preview only — database not connected. Database writes are disabled.', 'warning');
+      return;
+    }
     try {
       const res = await fetch('/api/plants', {
         method: 'POST',
@@ -393,6 +565,10 @@ export default function App() {
   };
 
   const handleDeletePlant = async (unit: string) => {
+    if (isPreviewOnly) {
+      showToast('Preview only — database not connected. Database writes are disabled.', 'warning');
+      return;
+    }
     try {
       const res = await fetch(`/api/plants/${unit}`, { method: 'DELETE' });
       if (res.ok) {
@@ -409,6 +585,20 @@ export default function App() {
 
   const plantUnitsList = plants.map(p => p.unit);
 
+  const previewBanner = isPreviewOnly ? (
+    <div
+      role="status"
+      data-testid="preview-only-banner"
+      className="bg-amber-500 text-slate-950 border-b border-amber-600 px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-center gap-2 shadow-xs"
+    >
+      <ShieldAlert className="w-4 h-4 shrink-0 text-slate-950" />
+      <span>Preview only — database not connected</span>
+      <span className="font-medium text-slate-900">
+        (Showing read-only sample data. Database writes are disabled.)
+      </span>
+    </div>
+  ) : null;
+
   // If user is not logged in, render Login Screen first
   if (!currentUser) {
     return (
@@ -418,25 +608,31 @@ export default function App() {
           showToast(`Welcome back, ${user.fullName}!`, 'success');
         }}
         availableUsers={users}
+        isPreviewOnly={isPreviewOnly}
       />
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800 antialiased font-sans pb-16">
+      {previewBanner}
       {/* Toast Notification */}
       {toastMessage && (
         <div
-          className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-xl text-xs font-semibold flex items-center gap-2 border transition-all ${
+          className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-xl text-xs font-semibold flex items-center gap-2 border transition-all max-w-md ${
             toastMessage.type === 'success'
               ? 'bg-slate-900 text-emerald-300 border-emerald-500/40'
+              : toastMessage.type === 'warning'
+              ? 'bg-slate-900 text-amber-300 border-amber-500/50'
               : 'bg-slate-900 text-red-300 border-red-500/40'
           }`}
         >
           {toastMessage.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : toastMessage.type === 'warning' ? (
+            <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
           ) : (
-            <ShieldAlert className="w-4 h-4 text-red-400" />
+            <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
           )}
           <span>{toastMessage.text}</span>
         </div>
@@ -672,11 +868,12 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSaveToSQL('Submitted')}
-                  disabled={isSubmitting}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  disabled={isSubmitting || isPreviewOnly}
+                  title={isPreviewOnly ? 'Preview only — database not connected' : 'Save and submit gate entry'}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  {isSubmitting ? 'Saving...' : 'Save & Submit Gate Entry'}
+                  {isSubmitting ? 'Saving...' : isPreviewOnly ? 'Writes Disabled (Preview)' : 'Save & Submit Gate Entry'}
                 </button>
               </div>
             </div>
@@ -711,19 +908,22 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSaveToSQL('Draft')}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  disabled={isSubmitting || isPreviewOnly}
+                  title={isPreviewOnly ? 'Preview only — database not connected' : 'Save as draft'}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  Save as Draft
+                  {isSubmitting ? 'Saving...' : 'Save as Draft'}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleSaveToSQL('Submitted')}
-                  disabled={isSubmitting}
-                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-2 transition-all cursor-pointer"
+                  disabled={isSubmitting || isPreviewOnly}
+                  title={isPreviewOnly ? 'Preview only — database not connected' : 'Save and submit gate entry'}
+                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Save className="w-4 h-4" />
-                  {isSubmitting ? 'Saving...' : 'Save & Submit Gate Entry'}
+                  {isSubmitting ? 'Saving...' : isPreviewOnly ? 'Writes Disabled (Preview)' : 'Save & Submit Gate Entry'}
                 </button>
               </div>
             </div>
@@ -747,7 +947,9 @@ export default function App() {
             plants={plantUnitsList}
             onRefresh={fetchSQLData}
             onPrintRecord={(rec) => setSelectedForPrint(rec)}
+            onEditDraft={handleEditDraft}
             userPlantScope={userPlantScope}
+            isPreviewOnly={isPreviewOnly}
           />
         )}
 
@@ -775,7 +977,8 @@ export default function App() {
             }}
             onSavePlant={handleSavePlant}
             onDeletePlant={handleDeletePlant}
-            canEdit={canEditMasters}
+            canEdit={canEditMasters && !isPreviewOnly}
+            isPreviewOnly={isPreviewOnly}
           />
         )}
 
@@ -792,6 +995,7 @@ export default function App() {
             onRefreshUsers={fetchSQLData}
             onSaveUser={handleSaveUser}
             onDeleteUser={handleDeleteUser}
+            isPreviewOnly={isPreviewOnly}
           />
         )}
       </main>

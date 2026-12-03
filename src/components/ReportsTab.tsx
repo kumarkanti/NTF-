@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { GateEntryRecord } from '../types';
 import { formatCurrency, formatNumber } from '../utils/formatters';
-import { FileSpreadsheet, Download, Printer, Filter, Calendar, Building, ChevronDown, ChevronUp, Search, RefreshCw } from 'lucide-react';
+import { FileSpreadsheet, Download, Printer, Filter, Calendar, Building, ChevronDown, ChevronUp, Search, RefreshCw, AlertTriangle, Edit3 } from 'lucide-react';
 
 interface Props {
   records: GateEntryRecord[];
   plants: string[];
   onRefresh: () => void;
   onPrintRecord: (record: GateEntryRecord) => void;
+  onEditDraft?: (record: GateEntryRecord) => void;
   userPlantScope?: string;
+  isPreviewOnly?: boolean;
 }
 
 export const ReportsTab: React.FC<Props> = ({
@@ -16,7 +18,9 @@ export const ReportsTab: React.FC<Props> = ({
   plants,
   onRefresh,
   onPrintRecord,
-  userPlantScope
+  onEditDraft,
+  userPlantScope,
+  isPreviewOnly = false
 }) => {
   const isPlantLocked = userPlantScope && userPlantScope !== 'ALL';
   const [fromDate, setFromDate] = useState('');
@@ -88,7 +92,7 @@ export const ReportsTab: React.FC<Props> = ({
 
   // Quick SAP link save
   const handleQuickLinkSave = async () => {
-    if (!quickLinkRecord || !quickSapNo.trim()) return;
+    if (isPreviewOnly || !quickLinkRecord || !quickSapNo.trim()) return;
 
     try {
       const res = await fetch('/api/sap/link-single', {
@@ -138,34 +142,53 @@ export const ReportsTab: React.FC<Props> = ({
       'Approved By',
       'Status',
       'Line Items Count',
+      'Material Code(s)',
+      'Material Description(s)',
       'Grand Taxable Amt (INR)',
       'Grand GST Amt (INR)',
-      'Grand Invoice Amt (INR)'
+      'Grand Invoice Amt (INR)',
+      'Review Flag',
+      'Review Reason'
     ];
 
     const csvRows = [
       headers.join(','),
-      ...filteredRecords.map(r => [
-        `"${r.gateEntryNo}"`,
-        `"${r.gateEntryDate}"`,
-        `"${r.plant}"`,
-        `"${r.entryType || 'Delivery Challan (Pending Invoice)'}"`,
-        `"${r.sapGateEntryNo || 'Pending SAP Entry'}"`,
-        `"${r.sapStatus || (r.sapGateEntryNo ? 'Matched with SAP' : 'Pending SAP Entry')}"`,
-        `"${r.sapPostingDate || ''}"`,
-        `"${r.supplierInvoiceNo}"`,
-        `"${r.invoiceDate}"`,
-        `"${r.supplierCode || ''}"`,
-        `"${r.supplierName.replace(/"/g, '""')}"`,
-        `"${r.city || ''}"`,
-        `"${r.vehicleNo || ''}"`,
-        `"${r.approvedBy || ''}"`,
-        `"${r.status || 'Submitted'}"`,
-        r.items?.length || 0,
-        r.grandTaxableAmt.toFixed(2),
-        r.grandGstAmt.toFixed(2),
-        r.grandInvoiceAmt.toFixed(2)
-      ].join(','))
+      ...filteredRecords.map(r => {
+        const materialCodes = (r.items || [])
+          .map(i => i.materialCode?.trim())
+          .filter(Boolean)
+          .join('; ');
+        const materialDescriptions = (r.items || [])
+          .map(i => i.materialDescription?.trim())
+          .filter(Boolean)
+          .join('; ');
+
+        return [
+          `"${r.gateEntryNo}"`,
+          `"${r.gateEntryDate}"`,
+          `"${r.plant}"`,
+          `"${r.entryType || 'Delivery Challan (Pending Invoice)'}"`,
+          `"${r.sapGateEntryNo || 'Pending SAP Entry'}"`,
+          `"${r.sapStatus || (r.sapGateEntryNo ? 'Matched with SAP' : 'Pending SAP Entry')}"`,
+          `"${r.sapPostingDate || ''}"`,
+          `"${r.supplierInvoiceNo}"`,
+          `"${r.invoiceDate}"`,
+          `"${r.supplierCode || ''}"`,
+          `"${r.supplierName.replace(/"/g, '""')}"`,
+          `"${r.city || ''}"`,
+          `"${r.vehicleNo || ''}"`,
+          `"${r.approvedBy || ''}"`,
+          `"${r.status || 'Submitted'}"`,
+          r.items?.length || 0,
+          `"${materialCodes.replace(/"/g, '""')}"`,
+          `"${materialDescriptions.replace(/"/g, '""')}"`,
+          r.grandTaxableAmt.toFixed(2),
+          r.grandGstAmt.toFixed(2),
+          r.grandInvoiceAmt.toFixed(2),
+          `"${r.needsReview ? 'Review Required' : 'OK'}"`,
+          `"${(r.reviewReason || '').replace(/"/g, '""')}"`
+        ].join(',');
+      })
     ];
 
     const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -359,6 +382,7 @@ export const ReportsTab: React.FC<Props> = ({
                 <th className="py-3 px-3">Plant</th>
                 <th className="py-3 px-3">Supplier Invoice / Challan</th>
                 <th className="py-3 px-3">Supplier Name & City</th>
+                <th className="py-3 px-3 min-w-[200px]">Material Code & Description</th>
                 <th className="py-3 px-3">SAP Gate Entry No.</th>
                 <th className="py-3 px-3">SAP Status</th>
                 <th className="py-3 px-3 text-right">Taxable</th>
@@ -370,7 +394,7 @@ export const ReportsTab: React.FC<Props> = ({
             <tbody className="divide-y divide-slate-200">
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-8 text-center text-slate-500 italic">
+                  <td colSpan={12} className="py-8 text-center text-slate-500 italic">
                     No gate entry records match the specified report filters.
                   </td>
                 </tr>
@@ -395,6 +419,20 @@ export const ReportsTab: React.FC<Props> = ({
                         <td className="py-3 px-3 font-mono">
                           <span className="font-bold text-indigo-700 block">{r.gateEntryNo}</span>
                           <span className="text-[10px] text-slate-500">{r.gateEntryDate}</span>
+                          {r.status === 'Draft' && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200 text-slate-700 font-sans">
+                              Draft
+                            </span>
+                          )}
+                          {r.needsReview && (
+                            <span
+                              title={r.reviewReason || 'Duplicate plant, supplier, and challan reference detected'}
+                              className="inline-flex items-center gap-1 mt-0.5 ml-1 px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-200 font-sans"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              Review Required
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-3 font-mono">
                           <span className="px-2 py-0.5 bg-slate-100 border rounded text-[11px] font-semibold text-slate-700">
@@ -417,6 +455,33 @@ export const ReportsTab: React.FC<Props> = ({
                             <span className="block text-[10px] text-slate-400 font-mono">Vehicle: {r.vehicleNo}</span>
                           )}
                         </td>
+                        <td className="py-3 px-3">
+                          {r.items && r.items.length > 0 ? (
+                            <div className="space-y-1 max-w-[240px]">
+                              {r.items.slice(0, 2).map((item, idx) => (
+                                <div key={item.id || idx} className="text-[11px] leading-tight">
+                                  <span className="inline-block font-mono font-bold text-[10px] px-1.5 py-0.2 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded mr-1">
+                                    {item.materialCode || 'NO-CODE'}
+                                  </span>
+                                  <span className="text-slate-700 font-medium break-words">
+                                    {item.materialDescription}
+                                  </span>
+                                </div>
+                              ))}
+                              {r.items.length > 2 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedRowId(isExpanded ? null : r.id)}
+                                  className="text-[10px] font-semibold text-indigo-600 hover:underline"
+                                >
+                                  +{r.items.length - 2} more material line(s)
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">No materials</span>
+                          )}
+                        </td>
                         <td className="py-3 px-3 font-mono">
                           {r.sapGateEntryNo ? (
                             <span className="font-bold text-blue-700 block bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
@@ -425,13 +490,15 @@ export const ReportsTab: React.FC<Props> = ({
                           ) : (
                             <button
                               type="button"
+                              disabled={isPreviewOnly}
                               onClick={() => {
                                 setQuickLinkRecord(r);
                                 setQuickSapNo('');
                               }}
-                              className="text-[11px] text-indigo-600 hover:text-indigo-800 underline font-sans"
+                              title={isPreviewOnly ? 'Preview only — database not connected' : 'Link SAP Gate Entry Number'}
+                              className="text-[11px] text-indigo-600 hover:text-indigo-800 underline font-sans disabled:text-slate-400 disabled:no-underline disabled:cursor-not-allowed"
                             >
-                              + Link SAP No.
+                              {isPreviewOnly ? 'Pending (Read-Only)' : '+ Link SAP No.'}
                             </button>
                           )}
                         </td>
@@ -463,6 +530,17 @@ export const ReportsTab: React.FC<Props> = ({
                         </td>
                         <td className="py-3 px-3 text-center">
                           <div className="flex items-center justify-center gap-1">
+                            {r.status === 'Draft' && onEditDraft && (
+                              <button
+                                type="button"
+                                onClick={() => onEditDraft(r)}
+                                title="Resume and submit this draft"
+                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded text-[10px] font-bold flex items-center gap-1 transition-colors"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                Edit
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onPrintRecord(r)}
@@ -478,7 +556,17 @@ export const ReportsTab: React.FC<Props> = ({
                       {/* Expandable Line Items & SAP Audit Details */}
                       {isExpanded && (
                         <tr className="bg-indigo-50/20">
-                          <td colSpan={11} className="p-4 border-y border-indigo-100 space-y-3">
+                          <td colSpan={12} className="p-4 border-y border-indigo-100 space-y-3">
+                            {r.needsReview && (
+                              <div className="bg-rose-50 p-3 rounded-lg border border-rose-200 flex items-start gap-2 text-xs text-rose-900">
+                                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                                <div>
+                                  <span className="font-bold block">Duplicate Reference Flagged for Review</span>
+                                  <span className="text-[11px]">{r.reviewReason}</span>
+                                </div>
+                              </div>
+                            )}
+
                             {/* SAP Audit info card */}
                             <div className="bg-blue-50/70 p-3 rounded-lg border border-blue-200 flex flex-wrap items-center justify-between gap-3 text-xs">
                               <div>
@@ -493,12 +581,14 @@ export const ReportsTab: React.FC<Props> = ({
                               </div>
                               <button
                                 type="button"
+                                disabled={isPreviewOnly}
                                 onClick={() => {
                                   setQuickLinkRecord(r);
                                   setQuickSapNo(r.sapGateEntryNo || '');
                                   setQuickRemarks(r.sapRemarks || '');
                                 }}
-                                className="px-3 py-1 bg-white hover:bg-blue-100 text-blue-800 border border-blue-300 font-semibold rounded text-xs shadow-2xs"
+                                title={isPreviewOnly ? 'Preview only — database not connected' : 'Update SAP Reference'}
+                                className="px-3 py-1 bg-white hover:bg-blue-100 text-blue-800 border border-blue-300 font-semibold rounded text-xs shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 {r.sapGateEntryNo ? 'Edit SAP Reference' : '+ Link SAP Gate Entry No.'}
                               </button>
@@ -621,8 +711,9 @@ export const ReportsTab: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={isPreviewOnly}
                   onClick={handleQuickLinkSave}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-xs"
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-bold rounded-lg shadow-xs"
                 >
                   Save & Link
                 </button>

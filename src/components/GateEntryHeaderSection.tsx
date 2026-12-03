@@ -99,13 +99,18 @@ export const GateEntryHeaderSection: React.FC<Props> = ({
                 🔒 Locked to {userPlantScope}
               </span>
             )}
+            {!isPlantLocked && header.id && (
+              <span className="text-[10px] font-bold text-indigo-800 bg-indigo-100 px-1.5 py-0.5 rounded border border-indigo-200">
+                Draft Plant Locked
+              </span>
+            )}
           </label>
           <select
             value={isPlantLocked ? userPlantScope : header.plant}
-            disabled={isPlantLocked}
+            disabled={Boolean(isPlantLocked || header.id)}
             onChange={(e) => handlePlantChange(e.target.value)}
             className={`w-full text-sm font-semibold rounded-lg border px-3 py-2 transition-all ${
-              isPlantLocked
+              isPlantLocked || header.id
                 ? 'bg-amber-50/70 border-amber-300 text-amber-950 font-mono cursor-not-allowed'
                 : errors.plant ? 'border-red-500 bg-red-50/30' : 'border-slate-300 bg-slate-50/50 focus:bg-white'
             }`}
@@ -129,13 +134,16 @@ export const GateEntryHeaderSection: React.FC<Props> = ({
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
             Gate Entry No.
-            <span className="ml-1 text-[10px] font-normal text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">System Generated</span>
+            <span className="ml-1 text-[10px] font-normal text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
+              {header.id ? 'Draft Number Assigned' : 'Assigned on Save'}
+            </span>
           </label>
           <div className="relative">
             <input
               type="text"
               readOnly
-              value={header.gateEntryNo || 'GE-1005-AUTOGEN'}
+              value={header.gateEntryNo || ''}
+              placeholder="Select Plant to preview number"
               className="w-full text-sm font-mono font-medium rounded-lg border border-slate-200 bg-slate-100/80 px-3 py-2 text-slate-600 cursor-not-allowed select-all"
             />
           </div>

@@ -21,6 +21,7 @@ interface Props {
   onSavePlant: (plant: PlantMasterItem) => Promise<void>;
   onDeletePlant: (unit: string) => Promise<void>;
   canEdit?: boolean;
+  isPreviewOnly?: boolean;
 }
 
 export const MasterDataManager: React.FC<Props> = ({
@@ -36,7 +37,8 @@ export const MasterDataManager: React.FC<Props> = ({
   onUpdateApprovers,
   onSavePlant,
   onDeletePlant,
-  canEdit = true
+  canEdit = true,
+  isPreviewOnly = false
 }) => {
   const [activeTab, setActiveTab] = useState<'suppliers' | 'materials' | 'approvers' | 'plants' | 'sap-uploader'>('sap-uploader');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -190,8 +192,8 @@ export const MasterDataManager: React.FC<Props> = ({
           </button>
 
           <div className="px-2 text-[11px] text-slate-500 font-medium hidden lg:flex items-center gap-1.5">
-            <Database className="w-3.5 h-3.5 text-slate-400" />
-            <span>Database Synchronized</span>
+            <Database className={`w-3.5 h-3.5 ${isPreviewOnly ? 'text-amber-500' : 'text-emerald-500'}`} />
+            <span>{isPreviewOnly ? 'Preview Mode (Read-Only)' : 'Database Synchronized'}</span>
           </div>
         </div>
       </div>

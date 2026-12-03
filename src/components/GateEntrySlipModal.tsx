@@ -65,10 +65,17 @@ export const GateEntrySlipModal: React.FC<Props> = ({ record, onClose }) => {
                 {record.gateEntryNo}
               </div>
               <p className="text-[11px] text-slate-500 font-mono mt-1">
-                Entry Date: {record.gateEntryDate}
+                Entry Date: {record.gateEntryDate} ({record.status || 'Submitted'})
               </p>
             </div>
           </div>
+
+          {record.needsReview && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900">
+              <strong className="block">Flagged for Review:</strong>
+              <span>{record.reviewReason}</span>
+            </div>
+          )}
 
           {/* Supplier & Invoice Details Grid */}
           <div className="grid grid-cols-2 gap-6 bg-slate-50 p-4 rounded-lg border border-slate-200 mb-6 text-xs">
