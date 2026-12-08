@@ -694,15 +694,29 @@ export default function App() {
                     className="bg-sky-50/80 text-xs font-mono text-slate-800 border border-sky-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-blue-500"
                     title="Switch user to test role permissions"
                   >
-                    <optgroup label="Corporate Admin">
-                      <option value="usr-admin">Corporate Admin (Full Access)</option>
-                    </optgroup>
-                    <optgroup label="Plant Operators">
-                      <option value="usr-1001">Plant 1001 Operator (Rajesh Kumar)</option>
-                      <option value="usr-1002">Plant 1002 Operator (Vikram Mehta)</option>
-                      <option value="usr-1005">Plant 1005 Operator (Sanjay Verma)</option>
-                      <option value="usr-1010">Plant 1010 Operator (Anil Sharma)</option>
-                    </optgroup>
+                    {users.some(u => u.active && u.role === 'Corporate Admin') && (
+                      <optgroup label="Corporate Admin">
+                        {users
+                          .filter(u => u.active && u.role === 'Corporate Admin')
+                          .map(u => (
+                            <option key={u.id} value={u.id}>
+                              {u.id === 'usr-admin' ? 'Corporate Admin (Full Access)' : u.fullName}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    {users.some(u => u.active && u.role !== 'Corporate Admin') && (
+                      <optgroup label="Plant Users & Auditors">
+                        {users
+                          .filter(u => u.active && u.role !== 'Corporate Admin')
+                          .map(u => (
+                            <option key={u.id} value={u.id}>
+                              {u.assignedPlant !== 'ALL' ? `Plant ${u.assignedPlant} - ` : ''}
+                              {u.fullName} ({u.role})
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
                   </select>
                 </div>
               )}

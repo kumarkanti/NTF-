@@ -1,10 +1,6 @@
 import { MasterSupplier, MasterMaterial, GateEntryItem, GateEntryHeader, PlantMasterItem, UserRecord, ApproverMasterItem } from '../types';
 
 export const INITIAL_USERS: UserRecord[] = [
-  { id: 'usr-1001', username: 'plant1001_operator', password: 'password123', fullName: 'Rajesh Kumar (Plant 1001)', email: 'rajesh.p1001@ntfindia.com', role: 'Plant User', assignedPlant: '1001', active: true },
-  { id: 'usr-1002', username: 'plant1002_operator', password: 'password123', fullName: 'Vikram Mehta (Plant 1002)', email: 'vikram.p1002@ntfindia.com', role: 'Plant User', assignedPlant: '1002', active: true },
-  { id: 'usr-1005', username: 'plant1005_operator', password: 'password123', fullName: 'Sanjay Verma (Plant 1005)', email: 'sanjay.p1005@ntfindia.com', role: 'Plant User', assignedPlant: '1005', active: true },
-  { id: 'usr-1010', username: 'plant1010_operator', password: 'password123', fullName: 'Anil Sharma (Plant 1010)', email: 'anil.p1010@ntfindia.com', role: 'Plant User', assignedPlant: '1010', active: true },
   { id: 'usr-admin', username: 'corporate_admin', password: 'adminpassword', fullName: 'System Administrator (Corporate Admin)', email: 'admin@ntfindia.com', role: 'Corporate Admin', assignedPlant: 'ALL', active: true },
   { id: 'usr-scm', username: 'scm_head', password: 'password123', fullName: 'Jashbir Singh (SCM Head)', email: 'jashbir.scm@ntfindia.com', role: 'Corporate Admin', assignedPlant: 'ALL', active: true },
   { id: 'usr-auditor', username: 'quality_auditor', password: 'password123', fullName: 'Ramesh Kankata (Auditor)', email: 'auditor@ntfindia.com', role: 'Auditor', assignedPlant: 'ALL', active: true }
