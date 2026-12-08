@@ -708,7 +708,7 @@ app.post('/api/auth/login', async (req, res) => {
     const u = rawUsers[0];
     if (!u.active) {
       return res.status(403).json({
-        error: 'This user account has been disabled. Please contact Corporate Admin.'
+        error: 'This user account is inactive or pending Corporate Admin approval.'
       });
     }
 
@@ -734,18 +734,26 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
+const ALLOWED_ROLES = ['Plant User', 'Plant Manager', 'Auditor', 'Corporate Admin'] as const;
+
 // Self-Service New User Registration
 app.post('/api/auth/register', async (req, res) => {
   if (!requireDatabaseForWrite(res)) return;
   try {
-    const { username, password, fullName, email, assignedPlant } = req.body || {};
+    const { username, password, fullName, email, assignedPlant, role } = req.body || {};
 
     const trimmedFullName = typeof fullName === 'string' ? fullName.trim() : '';
     const trimmedUsername = typeof username === 'string' ? username.trim() : '';
     const trimmedEmail = typeof email === 'string' ? email.trim() : '';
     const trimmedPlant = typeof assignedPlant === 'string' ? assignedPlant.trim() : '';
+    const requestedRole = typeof role === 'string' && role.trim() ? role.trim() : 'Plant User';
     const rawPassword = typeof password === 'string' ? password : '';
 
+    if (!ALLOWED_ROLES.includes(requestedRole as any)) {
+      return res.status(400).json({
+        error: 'Invalid role selected. Allowed roles: Plant User, Plant Manager, Auditor, or Corporate Admin.'
+      });
+    }
     if (trimmedFullName.length < 2 || trimmedFullName.length > 100) {
       return res.status(400).json({ error: 'Full Name must be between 2 and 100 characters.' });
     }
@@ -760,22 +768,28 @@ app.post('/api/auth/register', async (req, res) => {
     if (rawPassword.length < 8 || rawPassword.length > 128) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
     }
-    if (!trimmedPlant || trimmedPlant.toUpperCase() === 'ALL') {
+
+    const requiresAdminApproval = requestedRole === 'Corporate Admin';
+    const effectivePlant = requiresAdminApproval ? 'ALL' : trimmedPlant;
+    const isActive = !requiresAdminApproval;
+
+    if (!requiresAdminApproval && (!effectivePlant || effectivePlant.toUpperCase() === 'ALL')) {
       return res.status(400).json({ error: 'Please select your assigned Plant Unit.' });
     }
 
     const userId = `usr-${crypto.randomUUID()}`;
     const createdAt = new Date().toISOString();
     const passwordHash = hashPassword(rawPassword);
-    const defaultRole = 'Plant User';
 
     await withTransaction(async (tx) => {
-      const plantExists = await tx.query<{ unit: string }>(
-        'SELECT unit FROM plants WHERE unit = $1',
-        [trimmedPlant]
-      );
-      if (plantExists.rows.length === 0) {
-        throw new HttpError(400, 'Selected Plant Unit does not exist in plant master.');
+      if (!requiresAdminApproval) {
+        const plantExists = await tx.query<{ unit: string }>(
+          'SELECT unit FROM plants WHERE unit = $1',
+          [effectivePlant]
+        );
+        if (plantExists.rows.length === 0) {
+          throw new HttpError(400, 'Selected Plant Unit does not exist in plant master.');
+        }
       }
 
       const duplicateUser = await tx.query<{ id: string }>(
@@ -795,9 +809,9 @@ app.post('/api/auth/register', async (req, res) => {
           passwordHash,
           trimmedFullName,
           trimmedEmail,
-          defaultRole,
-          trimmedPlant,
-          true,
+          requestedRole,
+          effectivePlant,
+          isActive,
           createdAt
         ]
       );
@@ -805,14 +819,18 @@ app.post('/api/auth/register', async (req, res) => {
 
     return res.status(201).json({
       success: true,
+      pendingApproval: requiresAdminApproval,
+      message: requiresAdminApproval
+        ? 'Your Corporate Admin account request has been created and is awaiting approval by an existing Corporate Admin.'
+        : 'Account created successfully.',
       user: {
         id: userId,
         username: trimmedUsername,
         fullName: trimmedFullName,
         email: trimmedEmail,
-        role: defaultRole,
-        assignedPlant: trimmedPlant,
-        active: true,
+        role: requestedRole,
+        assignedPlant: effectivePlant,
+        active: isActive,
         createdAt
       }
     });

@@ -13,7 +13,8 @@ import {
   ShieldAlert,
   UserPlus,
   Mail,
-  LogIn
+  LogIn,
+  UserCheck
 } from 'lucide-react';
 
 interface Props {
@@ -42,12 +43,14 @@ export const LoginScreen: React.FC<Props> = ({
   const [regFullName, setRegFullName] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regRole, setRegRole] = useState<UserRecord['role']>('Plant User');
   const [regPlant, setRegPlant] = useState(plants[0]?.unit || '');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
+  const [registrationNotice, setRegistrationNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -59,6 +62,9 @@ export const LoginScreen: React.FC<Props> = ({
   const switchMode = (mode: 'login' | 'register') => {
     setAuthMode(mode);
     setError(null);
+    if (mode === 'register') {
+      setRegistrationNotice(null);
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -118,7 +124,7 @@ export const LoginScreen: React.FC<Props> = ({
       setError('Please enter a valid official email address.');
       return;
     }
-    if (!selectedPlant) {
+    if (regRole !== 'Corporate Admin' && !selectedPlant) {
       setError('Please select your assigned Plant Unit.');
       return;
     }
@@ -133,6 +139,7 @@ export const LoginScreen: React.FC<Props> = ({
 
     setIsLoading(true);
     setError(null);
+    setRegistrationNotice(null);
 
     try {
       const res = await fetch('/api/auth/register', {
@@ -142,7 +149,8 @@ export const LoginScreen: React.FC<Props> = ({
           fullName: trimmedName,
           username: trimmedUser,
           email: trimmedEmail,
-          assignedPlant: selectedPlant,
+          role: regRole,
+          assignedPlant: regRole === 'Corporate Admin' ? 'ALL' : selectedPlant,
           password: regPassword
         })
       });
@@ -155,6 +163,23 @@ export const LoginScreen: React.FC<Props> = ({
 
       if (onUserRegistered) {
         await onUserRegistered();
+      }
+
+      if (data.pendingApproval) {
+        setRegFullName('');
+        setRegUsername('');
+        setRegEmail('');
+        setRegPassword('');
+        setRegConfirmPassword('');
+        setRegRole('Plant User');
+        setUsername(trimmedUser);
+        setPassword('');
+        setAuthMode('login');
+        setRegistrationNotice(
+          data.message ||
+            'Account created and awaiting Corporate Admin approval before you can sign in.'
+        );
+        return;
       }
 
       if (data.user) {
@@ -261,6 +286,15 @@ export const LoginScreen: React.FC<Props> = ({
                       Sign in with your enterprise credentials or select a role profile
                     </p>
                   </div>
+
+                  {registrationNotice && (
+                    <div className="mb-5 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-xs text-emerald-800">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-semibold">Account Created:</span> {registrationNotice}
+                      </div>
+                    </div>
+                  )}
 
                   {error && (
                     <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700">
@@ -463,6 +497,29 @@ export const LoginScreen: React.FC<Props> = ({
                       </div>
                     </div>
 
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Role <span className="text-red-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <UserCheck className="w-4 h-4" />
+                        </div>
+                        <select
+                          required
+                          disabled={isPreviewOnly || isLoading}
+                          value={regRole}
+                          onChange={(e) => setRegRole(e.target.value as UserRecord['role'])}
+                          className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 bg-slate-50/50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 disabled:opacity-60"
+                        >
+                          <option value="Plant User">Plant User (Gate Entry &amp; Tracking)</option>
+                          <option value="Plant Manager">Plant Manager (Approvals &amp; Masters)</option>
+                          <option value="Auditor">Auditor (Read-Only Inspection)</option>
+                          <option value="Corporate Admin">Corporate Admin (Requires Admin Approval)</option>
+                        </select>
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -492,13 +549,20 @@ export const LoginScreen: React.FC<Props> = ({
                             <Building2 className="w-4 h-4" />
                           </div>
                           <select
-                            required
-                            disabled={isPreviewOnly || isLoading || plants.length === 0}
-                            value={regPlant}
+                            required={regRole !== 'Corporate Admin'}
+                            disabled={
+                              isPreviewOnly ||
+                              isLoading ||
+                              regRole === 'Corporate Admin' ||
+                              plants.length === 0
+                            }
+                            value={regRole === 'Corporate Admin' ? 'ALL' : regPlant}
                             onChange={(e) => setRegPlant(e.target.value)}
-                            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 bg-slate-50/50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 disabled:opacity-60"
+                            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 bg-slate-50/50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 disabled:bg-slate-100 disabled:text-slate-500 disabled:opacity-75"
                           >
-                            {plants.length === 0 ? (
+                            {regRole === 'Corporate Admin' ? (
+                              <option value="ALL">ALL PLANTS (Corporate)</option>
+                            ) : plants.length === 0 ? (
                               <option value="">No plants loaded</option>
                             ) : (
                               plants.map((p) => (
@@ -563,9 +627,15 @@ export const LoginScreen: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
-                      New accounts are created with <span className="font-semibold text-slate-700">Plant User</span> access for the selected unit. Corporate Admins can upgrade permissions later.
-                    </p>
+                    {regRole === 'Corporate Admin' ? (
+                      <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                        <span className="font-semibold">Admin Approval Required:</span> Corporate Admin requests are created as pending until an existing Corporate Admin activates the account.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
+                        Account will be created with <span className="font-semibold text-slate-700">{regRole}</span> access for <span className="font-semibold text-slate-700">Plant {regPlant || '—'}</span>.
+                      </p>
+                    )}
 
                     <button
                       type="submit"
