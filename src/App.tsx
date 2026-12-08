@@ -605,9 +605,11 @@ export default function App() {
       <LoginScreen
         onLoginSuccess={(user) => {
           setCurrentUser(user);
-          showToast(`Welcome back, ${user.fullName}!`, 'success');
+          showToast(`Welcome, ${user.fullName}!`, 'success');
         }}
         availableUsers={users}
+        plants={plants}
+        onUserRegistered={fetchSQLData}
         isPreviewOnly={isPreviewOnly}
       />
     );

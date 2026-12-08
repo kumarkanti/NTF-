@@ -18,7 +18,22 @@ import {
 import { INITIAL_USERS } from './src/data/masters';
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+
+function resolveListenPort(): number {
+  const portFlagIdx = process.argv.indexOf('--port');
+  if (portFlagIdx !== -1 && process.argv[portFlagIdx + 1]) {
+    const cliPort = Number(process.argv[portFlagIdx + 1]);
+    if (Number.isInteger(cliPort) && cliPort > 0) return cliPort;
+  }
+  const eqArg = process.argv.find(a => a.startsWith('--port='));
+  if (eqArg) {
+    const cliPort = Number(eqArg.split('=')[1]);
+    if (Number.isInteger(cliPort) && cliPort > 0) return cliPort;
+  }
+  return Number(process.env.PORT) || 3000;
+}
+
+const PORT = resolveListenPort();
 
 app.use(express.json({ limit: '10mb' }));
 
@@ -39,6 +54,32 @@ function requireDatabaseForWrite(res: express.Response): boolean {
     return false;
   }
   return true;
+}
+
+const SCRYPT_PREFIX = 'scrypt$';
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${SCRYPT_PREFIX}${salt}$${derived}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  if (!password || !stored) return false;
+  if (stored.startsWith(SCRYPT_PREFIX)) {
+    const parts = stored.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, expectedHex] = parts;
+    if (!salt || !expectedHex) return false;
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (expectedBuf.length === 0) return false;
+    const derivedBuf = crypto.scryptSync(password, salt, expectedBuf.length);
+    if (derivedBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(derivedBuf, expectedBuf);
+  }
+  const a = Buffer.from(password, 'utf8');
+  const b = Buffer.from(stored, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function mapGateEntryRow(e: any, items: any[]) {
@@ -643,7 +684,7 @@ app.post('/api/auth/login', async (req, res) => {
           error: 'This user account has been disabled. Please contact Corporate Admin.'
         });
       }
-      if (sampleUser.password && password !== sampleUser.password) {
+      if (sampleUser.password && !verifyPassword(typeof password === 'string' ? password : '', sampleUser.password)) {
         return res.status(401).json({ error: 'Invalid password' });
       }
       const { password: _pwd, ...safeUser } = sampleUser;
@@ -658,7 +699,7 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     const rawUsers = (
-      await dbQuery('SELECT * FROM users WHERE username = $1', [username.trim()])
+      await dbQuery('SELECT * FROM users WHERE LOWER(username) = LOWER($1)', [username.trim()])
     ).rows;
     if (rawUsers.length === 0) {
       return res.status(401).json({ error: 'User account not found' });
@@ -671,7 +712,7 @@ app.post('/api/auth/login', async (req, res) => {
       });
     }
 
-    if (!password || !u.password || u.password !== password) {
+    if (typeof password !== 'string' || !password || !u.password || !verifyPassword(password, u.password)) {
       return res.status(401).json({ error: 'Invalid password' });
     }
 
@@ -690,6 +731,101 @@ app.post('/api/auth/login', async (req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Self-Service New User Registration
+app.post('/api/auth/register', async (req, res) => {
+  if (!requireDatabaseForWrite(res)) return;
+  try {
+    const { username, password, fullName, email, assignedPlant } = req.body || {};
+
+    const trimmedFullName = typeof fullName === 'string' ? fullName.trim() : '';
+    const trimmedUsername = typeof username === 'string' ? username.trim() : '';
+    const trimmedEmail = typeof email === 'string' ? email.trim() : '';
+    const trimmedPlant = typeof assignedPlant === 'string' ? assignedPlant.trim() : '';
+    const rawPassword = typeof password === 'string' ? password : '';
+
+    if (trimmedFullName.length < 2 || trimmedFullName.length > 100) {
+      return res.status(400).json({ error: 'Full Name must be between 2 and 100 characters.' });
+    }
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(trimmedUsername)) {
+      return res.status(400).json({
+        error: 'Username must be 3 to 50 characters using letters, numbers, dots, underscores, or hyphens.'
+      });
+    }
+    if (trimmedEmail && (trimmedEmail.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))) {
+      return res.status(400).json({ error: 'Please enter a valid official email address.' });
+    }
+    if (rawPassword.length < 8 || rawPassword.length > 128) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    }
+    if (!trimmedPlant || trimmedPlant.toUpperCase() === 'ALL') {
+      return res.status(400).json({ error: 'Please select your assigned Plant Unit.' });
+    }
+
+    const userId = `usr-${crypto.randomUUID()}`;
+    const createdAt = new Date().toISOString();
+    const passwordHash = hashPassword(rawPassword);
+    const defaultRole = 'Plant User';
+
+    await withTransaction(async (tx) => {
+      const plantExists = await tx.query<{ unit: string }>(
+        'SELECT unit FROM plants WHERE unit = $1',
+        [trimmedPlant]
+      );
+      if (plantExists.rows.length === 0) {
+        throw new HttpError(400, 'Selected Plant Unit does not exist in plant master.');
+      }
+
+      const duplicateUser = await tx.query<{ id: string }>(
+        'SELECT id FROM users WHERE LOWER(username) = LOWER($1)',
+        [trimmedUsername]
+      );
+      if (duplicateUser.rows.length > 0) {
+        throw new HttpError(409, 'This username is already registered. Please sign in or choose another username.');
+      }
+
+      await tx.query(
+        `INSERT INTO users (id, username, password, full_name, email, role, assigned_plant, active, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          userId,
+          trimmedUsername,
+          passwordHash,
+          trimmedFullName,
+          trimmedEmail,
+          defaultRole,
+          trimmedPlant,
+          true,
+          createdAt
+        ]
+      );
+    });
+
+    return res.status(201).json({
+      success: true,
+      user: {
+        id: userId,
+        username: trimmedUsername,
+        fullName: trimmedFullName,
+        email: trimmedEmail,
+        role: defaultRole,
+        assignedPlant: trimmedPlant,
+        active: true,
+        createdAt
+      }
+    });
+  } catch (err: any) {
+    if (err instanceof HttpError) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    if (err?.code === '23505') {
+      return res.status(409).json({
+        error: 'This username is already registered. Please sign in or choose another username.'
+      });
+    }
+    return res.status(500).json({ error: err.message || 'Registration failed' });
   }
 });
 
@@ -1008,8 +1144,9 @@ app.post('/api/users', async (req, res) => {
         'SELECT password FROM users WHERE id = $1',
         [userId]
       );
-      const effectivePassword =
-        trimmedPassword || existing.rows[0]?.password || crypto.randomBytes(16).toString('hex');
+      const effectivePassword = trimmedPassword
+        ? hashPassword(trimmedPassword)
+        : existing.rows[0]?.password || hashPassword(crypto.randomBytes(16).toString('hex'));
 
       await tx.query(
         `INSERT INTO users (id, username, password, full_name, email, role, assigned_plant, active, created_at)
@@ -1401,14 +1538,21 @@ async function startServer() {
     );
   }
 
-  if (process.env.NODE_ENV !== 'production') {
+  const cwdDist = path.join(process.cwd(), 'dist');
+  const isBundledServer = Boolean(process.argv[1]?.endsWith('.cjs')) || typeof __filename !== 'undefined' && __filename.endsWith('.cjs');
+  const useStaticDist =
+    process.env.NODE_ENV === 'production' ||
+    isAzureOrProductionRuntime() ||
+    isBundledServer ||
+    !fs.existsSync(path.join(process.cwd(), 'vite.config.ts'));
+
+  if (!useStaticDist) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa'
     });
     app.use(vite.middlewares);
   } else {
-    const cwdDist = path.join(process.cwd(), 'dist');
     const distPath = fs.existsSync(path.join(cwdDist, 'index.html')) ? cwdDist : __dirname;
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
